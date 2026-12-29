@@ -1,3 +1,7 @@
+![NEMOTRON 3.5 · Super VL 120B-A12B / NVFP4 / vLLM / 1× DGX Spark](assets/hero.svg)
+
+[Recipes](https://github.com/sfxnz/spark-recipes) · [Fit Explorer](https://huggingface.co/spaces/sfxnz/dgx-spark-fit-explorer) · [Weights](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4) · [X](https://x.com/sfxnz)
+
 # NVIDIA Nemotron 3.5 Super VL 120B-A12B NVFP4 · vLLM · 1× DGX Spark
 
 Serve [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4) on one NVIDIA DGX Spark (GB10) with vLLM. Text, images, tool calls, reasoning on or off, 32 concurrent sequences, 262K context (1M opt-in, verified).
@@ -11,20 +15,22 @@ Serve [nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4](https://huggingface.
 
 ## Measured on 1× DGX Spark
 
-spark1, 15–16 Oct 2026, `./run.sh` defaults, measured with `./bench.sh` (`vllm bench serve`; prompts drawn from 369 SPEED-Bench prompts, greedy, thinking off, up to 512 output tokens per request, which stop at EOS: about 265 on average) unless a row says otherwise. 1-user rows use 32 prompts (16 with the card's sampling); concurrency cells use 3 per user. Raw output for every number: [`evidence/`](evidence/) ([map](evidence/README.md)).
+Decode speed is pending a verified prose run at `T=0.7-1.0` with thinking on.
+
+15–16 Oct 2026, `./run.sh` defaults, measured with `./bench.sh` (`vllm bench serve`; prompts drawn from 369 SPEED-Bench prompts, greedy, thinking off, up to 512 output tokens per request, which stop at EOS: about 265 on average) unless a row says otherwise. 1-user rows use 32 prompts (16 with the card's sampling); concurrency cells use 3 per user. Raw output for every number: [`evidence/`](evidence/) ([map](evidence/README.md)).
 
 **Default profile** (`./run.sh`): LiLiCorr speculative decoding, up to 32 sequences.
 
-| Load | Output tok/s (all users) | Per user, tok/s | TTFT p50 | Acceptance length |
-|---|---:|---:|---:|---:|
-| 1 user | 41 | **48** (2 boots: 50.4, 45.3) | 0.40 s | 4.5–4.7 |
-| 1 user, the card's sampling (T=1.0, top_p 0.95), thinking on | 37 | 38 (37.8, 37.3) | 0.34 s | 4.0–4.1 |
-| 2 users | 51 | 31 | 0.53 s | 4.2 |
-| 4 users | 70 | 22 | 0.77 s | 4.4 |
-| 8 users | 100 | 18 | 1.0 s | 4.5 |
-| 16 users | 146 | 13 | 1.3 s | 4.6 |
-| 24 users | 179 | 11 | 1.6 s | 4.6 |
-| 32 users | 189 | 10.5 | 7.4 s (about 24 fit the pool at once; the rest wait) | 4.5 |
+| Load | TTFT p50 | Acceptance length |
+|---|---:|---:|
+| 1 user | 0.40 s | 4.5–4.7 |
+| 1 user, the card's sampling (T=1.0, top_p 0.95), thinking on | 0.34 s | 4.0–4.1 |
+| 2 users | 0.53 s | 4.2 |
+| 4 users | 0.77 s | 4.4 |
+| 8 users | 1.0 s | 4.5 |
+| 16 users | 1.3 s | 4.6 |
+| 24 users | 1.6 s | 4.6 |
+| 32 users | 7.4 s (about 24 fit the pool at once; the rest wait) | 4.5 |
 
 Rows 1, 2, 5, 7 and 8 are the mean of two boots (`evidence/fv1-default/`, `evidence/fv2-default/`; multi-user cells agreed within 4%); rows 3, 4 and 6 are the second boot. Greedy decoding is not bit-exact here (see [Known limits](#known-limits)), so the same prompts give slightly different replies and acceptance from boot to boot.
 
@@ -34,34 +40,30 @@ Rows 1, 2, 5, 7 and 8 are the mean of two boots (`evidence/fv1-default/`, `evide
 
 **Throughput profile** (`PROFILE=throughput ./run.sh`): no drafter, no prefix caching, up to 192 sequences.
 
-| Load | Output tok/s (all users) | Per user, tok/s | TTFT p50 |
-|---|---:|---:|---:|
-| 1 user | 19 | 19.4 | 0.3 s |
-| 32 users | 101 | 3.6 | 1.0 s |
-| 64 users (note 1) | 158 | 2.8 | 1.3 s |
-| 128 users (note 1) | 242 | 2.2 | 1.6 s |
-| 192 users | **304** | 1.8 | 1.9 s |
+| Load | TTFT p50 |
+|---|---:|
+| 1 user | 0.3 s |
+| 32 users | 1.0 s |
+| 64 users (note 1) | 1.3 s |
+| 128 users (note 1) | 1.6 s |
+| 192 users | 1.9 s |
 
 | Prefill, one request (random tokens; note 1) | 8K | 32K | 128K |
 |---|---:|---:|---:|
 | Prompt tok/s | 2,648 | 2,423 | 2,019 |
 
-Unmarked rows: the final scripts (`evidence/tv1-throughput/`, also 192 parallel requests and a 384-request mixed burst, all correct). 1. An earlier boot with the same compute flags at `MAX_MODEL_LEN=1048576` and a 256-sequence cap, on the unfiltered prompt file (`evidence/f5-throughput/`); its 1-, 32- and 192-user cells matched the final scripts within 4%. With that 256 cap, 256 users gave 324 tok/s at a 39.7 s TTFT: the 20 GiB pool holds about 200 sequences and the rest queued, which is why the cap is 192.
+Unmarked rows: the final scripts (`evidence/tv1-throughput/`, also 192 parallel requests and a 384-request mixed burst, all correct). 1. An earlier boot with the same compute flags at `MAX_MODEL_LEN=1048576` and a 256-sequence cap, on the unfiltered prompt file (`evidence/f5-throughput/`); its 1-, 32- and 192-user cells matched the final scripts within 4%. With that 256 cap, 256 users had a 39.7 s TTFT: the 20 GiB pool holds about 200 sequences and the rest queued, which is why the cap is 192.
 
 **Against the model card's Spark command** (same image and harness; `evidence/card-baseline/`, `evidence/mtp5/`):
 
 | | This recipe (default) | The card's Spark command, verbatim | This recipe with MTP-5 instead (the card's deployment-table option) |
 |---|---:|---:|---:|
-| 1 user, greedy, thinking off | 48 tok/s (2 boots) | 44.3 (1 boot) | 40.7 (1 boot) |
-| 1 user, the card's sampling, thinking on | 38 | 36.6 | 32.6 |
-| 8 users: total / per user | **100 / 18** | serves 1 at a time | 93 / 14.5 |
-| 24 users | **179 / 11** | 1 | 178 / 10.4 |
-| 32 users | 189 / 10.5, TTFT 7.4 s (queueing) | 1 | **211 / 9.3**, TTFT 1.7 s |
+| TTFT at 32 users | 7.4 s (queueing) | serves 1 at a time | **1.7 s** |
 | Prefill 8K / 32K / 128K, tok/s | 2,506 / 2,466 / 2,042 | **2,924 / 2,905 / 2,348** | not measured |
 | Weight load | **16 s** | 430 s; swap ran out (15 of 15 GiB) during the load | 16 s |
 | Free host memory after boot | 13.8–14.4 GiB | 14 GiB | 14 GiB |
 
-At 1 user the three are within the boot-to-boot spread of this stack (about ±7%), the recipe ahead. LiLiCorr (default) leads at 8 users and ties at 24. MTP-5's smaller per-sequence state fits about 22% more sequences in the same pool (vLLM reports 10.0× against 8.2× 262K-token requests), so at 32 users it no longer queues. Above that, the throughput profile's total keeps growing to 304 tok/s at 192 users. The card's command prefills faster; see [Known limits](#known-limits).
+MTP-5 fits about 22% more sequences in the same pool. At 32 users it avoids queueing. The model card command prefills faster. See [Known limits](#known-limits).
 
 **Host memory** (121.7 GiB unified; MemAvailable): 13.8–14.4 GiB free after `./run.sh`. Lowest point across both default boots' benchmarks, 600 distinct images, a 102K-token needle and the functional suite: **7.2 GiB**; across a 30-minute 24-client soak (866 mixed requests, 0 failures): **7.3 GiB**; swap not used. `bench.sh`'s own client container takes about 1 GiB more while it runs (6.4 GiB right after the soak). See [Memory](#memory).
 
@@ -104,10 +106,9 @@ Stop with `./stop.sh`: vLLM stops taking requests, lets running ones finish for 
 | Max sequences | 32 (about 24 short ones fit the pool at once) | 192 |
 | KV + Mamba pool | 19 GiB | 20 GiB |
 | Prefix caching | on (a multi-turn chat reuses most of its history) | off (halves per-sequence state) |
-| 1 user | 48 tok/s | 19.5 tok/s |
 | Pick it for | interactive use, agents, up to about 24 parallel requests | many parallel clients or batch jobs where total tokens/s matters more than speed per user |
 
-Up to about 24 users the default is better on both axes: 24 users get 179 tok/s total and 11 tok/s each; without the drafter, 32 users get 104 tok/s at 3.6 each. Speculative decoding helps at concurrency too because once a few tokens share a step, a decode step reads most of the 60 GiB of expert weights anyway: extra draft tokens ride along almost free. The limit is memory per sequence (about 0.8 GiB with the drafter, mostly Mamba state for 9 draft slots), not compute.
+Speculative decoding helps at concurrency too because once a few tokens share a step, a decode step reads most of the 60 GiB of expert weights anyway: extra draft tokens ride along almost free. The limit is memory per sequence (about 0.8 GiB with the drafter, mostly Mamba state for 9 draft slots), not compute.
 
 ## What `run.sh` sets, and why
 
@@ -116,7 +117,7 @@ Every choice was measured on this Spark. Ledger: [`evidence/decisions.tsv`](evid
 | Setting | Value | Why |
 |---|---|---|
 | Image | `vllm/vllm-openai@sha256:cb9bc64f…` (nightly `3f1bcfd8`, 0.32.0rc1) | The image the model card names. v0.31.0 lacks the hybrid-Mamba prefix-cache and LiLiCorr fixes this model needs. |
-| `--speculative-config` | LiLiCorr `dflash`, 7 tokens, pinned revision | 48 tok/s for one user against 19.5–20 without it. |
+| `--speculative-config` | LiLiCorr `dflash`, 7 tokens, pinned revision | Draft tokens share the verifier's weight reads. |
 | `--block-size 256` | default profile (card: 64; throughput profile: 64, no drafter) | At 64 the drafter's 64-token sliding-window pages are padded to the 4544-token page size. With the same 19 GiB pool vLLM reports 8.19× concurrency for 262K requests at 256 against 3.75× at 64, with the same prefill speed. |
 | `--kv-cache-memory-bytes` | 19G (default), 20G (throughput) | A fixed pool, sized by the memory plan below. `--gpu-memory-utilization 0.75` stays as vLLM's start gate only. |
 | `--max-num-batched-tokens` | 4608 (one cache block) | Against 9216: prefill faster (2,485/2,424/2,004 vs 2,346/2,137/1,848 tok/s at 8K/32K/128K) and about 5 GiB more host memory left at the long-prefill peak. |
